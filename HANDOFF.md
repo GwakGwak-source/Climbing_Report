@@ -45,7 +45,7 @@
 | `gyms.json` | 암장 사전 (브랜드·지점·별칭·좌표) |
 | `data/groups.json` | 지금까지 찾은 클라이밍 모임 목록 (실행할 때마다 쌓임) |
 | `data/last_run.json` | 마지막 수집 결과 (NEW 표시 기준) |
-| `.github/workflows/daily.yml` | GitHub Actions: 6시간마다(05:07 · 11:07 · 17:07 · 23:07 KST) 실행 후 `docs`, `data` 커밋 |
+| `.github/workflows/daily.yml` | GitHub Actions: 매시간 17분에 깨어나고, 마지막 수집 후 5.5시간이 지났을 때만 수집(약 6시간마다) 후 `docs`, `data` 커밋 |
 | `README.md` | 사용법, 지역·암장 추가 방법, GitHub 설정 |
 
 ## 3. 지금까지 알아낸 것 (중요한 결정과 이유)
@@ -76,6 +76,14 @@
   장소 칸이 비어 있으면 정모 제목에서 '브랜드+지점'이나 별칭을 찾음.
 - 경기 암장 좌표는 카카오맵 웹 검색으로 확인(2026-11-25).
 - `KAKAO_REST_API_KEY` 환경변수가 있으면 사전에 없는 장소를 카카오 로컬 검색으로 찾아 `data/geocode_cache.json`에 저장(선택).
+
+**GitHub 예약 실행 누락 (2026-12-12 점검)**
+- 11/28~12/12 15일 동안 예정 60번 중 22번만 실행됨(모두 성공, 2~5시간 지연). 하루 1번만 돈 날이 7일, 최장 공백 28시간.
+- 대응: 예약을 매시간으로 늘리고 `min_interval_hours`(5.5)로 간격을 지킴. 요청 수는 그대로.
+  페이지는 보는 사람의 날짜로 '오늘'을 고르고, 9시간 넘게 안 바뀌면 '마지막 갱신 N시간 전' 표시.
+- 그래도 부족하면: 외부 예약 서비스나 PC 작업 스케줄러로 `workflow_dispatch`를 거는 방법(토큰 필요).
+- 방문자 수: abacus.jasoncameron.dev (`visitor_counter_namespace`). 브라우저마다 하루 한 번.
+- 인천 암장(디스커버리 ICN, 클라임스퀘어 청라, 허브클라이밍, 클라이밍줌)은 넣지 않음. 넣으려면 `regions`에 인천을 추가해 인천권 탭을 만들어야 함.
 
 **당근 모임 → 하지 않기로 함**
 - 당근 robots.txt가 Claude 계열 에이전트(`Claude-User`, `ClaudeBot`, `anthropic-ai` 등)를 사이트 전체에서 차단.

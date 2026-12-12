@@ -236,6 +236,7 @@ def build_report(cfg, events, gyms: GymIndex, prev_eids: set, now: datetime, gro
         "days": days,
         "eids": sorted(seen_eids),
         "dropped": dropped,
+        "counter": cfg.get("visitor_counter_namespace", ""),
     }
 
 
@@ -246,6 +247,7 @@ def main():
     ap.add_argument("--render-only", action="store_true")
     ap.add_argument("--mode", choices=("auto", "full", "light"), default="auto",
                     help="auto: 그날 첫 실행은 full, 그다음부터 light")
+    ap.add_argument("--force", action="store_true", help="마지막 수집 후 시간이 덜 지났어도 수집한다")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -261,6 +263,14 @@ def main():
     gyms = GymIndex(os.path.join(ROOT, "gyms.json"), os.path.join(data_dir, "geocode_cache.json"))
 
     today = now.strftime("%Y-%m-%d")
+    # GitHub 예약 실행은 자주 빠지거나 늦어서, 예약은 매시간 걸어 두고 여기서 간격을 지킨다.
+    # 마지막 수집 후 min_interval_hours가 안 지났으면 소모임에 요청을 보내지 않고 바로 끝낸다.
+    if not (args.render_only or args.force or args.max or args.mode != "auto") and last.get("generated"):
+        since = (now - datetime.strptime(last["generated"], "%Y-%m-%d %H:%M").replace(tzinfo=KST)).total_seconds() / 3600
+        need = cfg.get("min_interval_hours", 5.5)
+        if 0 <= since < need:
+            print(f"[skip] 마지막 수집 {last['generated']} ({since:.1f}시간 전) · {need}시간이 지나면 다시 수집합니다")
+            return
     if args.render_only:
         events = last.get("events", [])
         prev_eids = set(last.get("prev_eids", []))
@@ -276,10 +286,10 @@ def main():
     gyms.save_cache()
 
     os.makedirs(os.path.join(out_dir, "reports"), exist_ok=True)
-    for path, href in ((os.path.join(out_dir, "index.html"), "archive.html"),
-                       (os.path.join(out_dir, "reports", f"{report['date']}.html"), "../archive.html")):
+    for path, href, live in ((os.path.join(out_dir, "index.html"), "archive.html", True),
+                             (os.path.join(out_dir, "reports", f"{report['date']}.html"), "../archive.html", False)):
         with open(path, "w", encoding="utf-8") as f:
-            f.write(render_report(report, href))
+            f.write(render_report(report, href, live))
     archive = sorted((n[:-5] for n in os.listdir(os.path.join(out_dir, "reports")) if n.endswith(".html")), reverse=True)
     with open(os.path.join(out_dir, "archive.html"), "w", encoding="utf-8") as f:
         f.write(render_archive(cfg["title"], archive))

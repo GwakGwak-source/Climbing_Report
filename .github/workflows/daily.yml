@@ -2,10 +2,10 @@ name: daily report
 
 on:
   schedule:
-    # 6시간마다: 05:07 · 11:07 · 17:07 · 23:07 KST (정각은 GitHub가 붐벼서 7분으로)
-    # 그날 첫 실행만 모든 모임을 보고, 나머지는 정모가 가까운 모임만 본다 (config.json의 light_max_requests)
-    # GitHub 사정으로 몇 분~수십 분 늦을 수 있음
-    - cron: "7 2,8,14,20 * * *"
+    # 매시간 17분에 깨어나지만, 마지막 수집 후 5.5시간(config.json의 min_interval_hours)이 지났을 때만 수집한다.
+    # → 실제 수집은 약 6시간마다. GitHub가 예약 실행을 자주 빠뜨리거나 몇 시간씩 늦게 돌려서 시도 횟수를 늘린 것.
+    # 그날 첫 수집만 모든 모임을 보고, 나머지는 정모가 가까운 모임만 본다 (light_max_requests)
+    - cron: "17 * * * *"
   workflow_dispatch:        # Actions 탭에서 수동 실행
 
 permissions:
@@ -20,9 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -30,7 +30,8 @@ jobs:
         env:
           TZ: Asia/Seoul
           KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}   # 없어도 동작 (새 암장 좌표 자동 검색만 꺼짐)
-        run: python main.py
+        # Actions 탭에서 직접 누른 실행은 간격과 상관없이 바로 수집한다
+        run: python main.py ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
 
       - name: 결과 커밋
         env:

@@ -4,6 +4,7 @@
   "days": 7,
   "evening_from": "17:00",
   "drop_unmapped": true,
+  "visitor_counter_namespace": "cr-69702134",
 
   "seed_pages": [
     "/수원-클라이밍-모임",
@@ -73,6 +74,7 @@
 
   "max_requests": 300,
   "light_max_requests": 20,
+  "min_interval_hours": 5.5,
   "idle_group_every_days": 3,
   "seed_every_days": 7,
   "request_delay_sec": 1.0,

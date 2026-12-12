@@ -53,6 +53,7 @@ padding:1px 6px;font-size:11px;font-weight:700;color:#1d211f}
 .pop li a{color:#0f5f9e;text-decoration:none}.pop li small{display:block;color:#69706b}
 .leaflet-popup-content{margin:10px 12px}
 button.pin{border:0;background:transparent;cursor:pointer;padding:0 0 0 6px;font-size:.9rem;line-height:1}
+.stale{color:var(--new);font-weight:700}
 .maphint{color:var(--muted);font-size:.78rem;margin-bottom:14px}
 .dot{border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;
 border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);font-size:12px}
@@ -82,6 +83,24 @@ footer a{color:var(--link)}
 _JS = r"""
 (function(){
 var R = window.REPORT, state = {day:0, slot:{day:true, eve:true}, region:null};
+
+// 보는 사람의 오늘(한국 시간)에 맞춘다: 갱신이 늦어도 지난 날짜는 숨기고 '오늘' 탭이 맞게 열리도록.
+var todayKey = new Date(Date.now() + 9*3600e3).toISOString().slice(0,10).replace(/-/g,'');
+function keyTime(k){ return Date.UTC(+k.slice(0,4), +k.slice(4,6)-1, +k.slice(6,8)); }
+if (R.live) {
+  var upcoming = R.days.filter(function(d){ return d.key >= todayKey; });
+  if (upcoming.length) {
+    R.days = upcoming;
+    R.days.forEach(function(d){ d.rel = ['오늘','내일','모레'][Math.round((keyTime(d.key) - keyTime(todayKey)) / 864e5)] || ''; });
+  }
+  var age = (Date.now() - Date.parse(R.generated.replace(' ', 'T') + ':00+09:00')) / 36e5;
+  if (age >= 9) {
+    var warn = document.createElement('span');
+    warn.className = 'stale';
+    warn.textContent = ' · 마지막 갱신 ' + (age >= 48 ? Math.floor(age / 24) + '일' : Math.floor(age) + '시간') + ' 전';
+    document.getElementById('meta').appendChild(warn);
+  }
+}
 var C = {day:getVar('--day'), eve:getVar('--eve'), mix:getVar('--mix')};
 function getVar(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
 function el(tag, attrs, kids){
@@ -321,6 +340,25 @@ function drawList(list){
 function draw(){ var list = rows(state.day); drawMap(list); drawList(list); }
 function refresh(){ drawStats(); drawDayCounts(); draw(); }
 drawStats(); drawDayCounts(); drawList(rows(state.day));
+
+// 방문자 수: 브라우저마다 하루 한 번만 센다 (abacus.jasoncameron.dev · 가입 없는 무료 카운터, 쿠키 없음)
+(function(){
+  var box = document.getElementById('visits');
+  var local = /^(localhost|127\.0\.0\.1|\[::1\])?$/.test(location.hostname);
+  if (!R.counter || !box || !window.fetch || local) return;
+  var day = 'd' + todayKey, counted = null;
+  try { counted = localStorage.getItem('cr-visit'); } catch (e) {}
+  var act = counted === day ? 'get/' : 'hit/';
+  function num(key){
+    return fetch('https://abacus.jasoncameron.dev/' + act + R.counter + '/' + key)
+      .then(function(r){ return r.ok ? r.json() : {value:0}; }).then(function(j){ return j.value || 0; });
+  }
+  Promise.all([num(day), num('total')]).then(function(v){
+    try { localStorage.setItem('cr-visit', day); } catch (e) {}
+    box.textContent = '방문 · 오늘 ' + v[0].toLocaleString() + '명 · 누적 ' + v[1].toLocaleString() + '명';
+  }).catch(function(){});
+})();
+
 function start(){ draw(); locate(false); }
 if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
 })();
@@ -342,15 +380,19 @@ def short_region(name: str) -> str:
     return name
 
 
-def render_report(report: dict, archive_href: str = "archive.html") -> str:
-    data = {k: report[k] for k in ("days", "regions", "evening_from", "groups_count")}
+def render_report(report: dict, archive_href: str = "archive.html", live: bool = True) -> str:
+    """live=True: 최신 페이지(index.html). 보는 날짜에 맞춰 탭을 고르고 방문자 수를 센다.
+    live=False: 날짜별 보관 페이지. 만든 날 그대로 보여 준다."""
+    data = {k: report[k] for k in ("days", "regions", "evening_from", "groups_count", "generated")}
+    data["live"] = live
+    data["counter"] = report.get("counter", "") if live else ""
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     regions = " · ".join(short_region(r) for r in report["regions"]) or "전국"
     head = ('<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">'
             '<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>')
     body = f"""
 <h1>🧗 {html.escape(report['title'])}</h1>
-<div class="meta">{html.escape(regions)} · {report['generated']} 기준 · 소모임 공개 정모 일정</div>
+<div class="meta" id="meta">{html.escape(regions)} · {report['generated']} 기준 · 소모임 공개 정모 일정</div>
 <div class="regions" id="regions" role="tablist" aria-label="지역"></div>
 <div class="stats" id="stats"></div>
 <div class="bar"><div class="row" id="days"></div><div class="row" id="filters"></div></div>
@@ -360,8 +402,8 @@ def render_report(report: dict, archive_href: str = "archive.html") -> str:
 <noscript><p>이 페이지는 JavaScript가 필요합니다.</p></noscript>
 <footer>
 같은 날·같은 시간대·같은 암장의 정모는 한 줄로 묶습니다. 참석 = 소모임 참석 신청 인원(정원).<br>
-'NEW'는 지난 리포트 이후 새로 올라온 정모입니다. '지도 없음'은 암장 사전(gyms.json)에 아직 없는 장소입니다.<br>
-<a href="{archive_href}">지난 리포트</a>
+'NEW'는 지난 리포트 이후 새로 올라온 정모입니다. 지도에 찍을 수 없는 장소(장소 미정, 사전에 없는 암장)의 정모는 빠집니다.<br>
+<a href="{archive_href}">지난 리포트</a> <span id="visits"></span>
 </footer>
 <script>window.REPORT={blob};</script>
 <script>{_JS}</script>
